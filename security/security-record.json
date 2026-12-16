@@ -1,0 +1,33 @@
+{
+  "artefact": "@ydentifi/client",
+  "version": "v0.2.0",
+  "digest": "sha256:62e0fce474c3580b16000667104579e8d809ca6a7512895352f28f41f54c7ef9",
+  "checked_at_ms": 1797423787372,
+  "advisories_at_ms": 1797423787372,
+  "covered_by": "The signed tag `v0.2.0`",
+  "checks": [
+    {
+      "name": "Vulnerabilities in the dependencies",
+      "tool": "OSV-Scanner v2.6.0",
+      "status": "clean",
+      "result": "No issues found in 34 packages, at the versions the lockfile pins. A consumer's install resolves the newest versions within the package's ranges, which this scan does not cover"
+    },
+    {
+      "name": "Licences of the dependencies",
+      "status": "clean",
+      "result": "34 packages: MIT (16), BSD-3-Clause (10), ISC (4), Apache-2.0 (3), (Apache-2.0 AND BSD-3-Clause) (1)"
+    },
+    {
+      "name": "Secrets in the published files",
+      "tool": "betterleaks v1.9.0",
+      "status": "clean",
+      "result": "No leaks found"
+    },
+    {
+      "name": "Static analysis",
+      "tool": "TypeScript 7.0.2",
+      "status": "clean",
+      "result": "No type errors"
+    }
+  ]
+}
