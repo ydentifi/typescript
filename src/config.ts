@@ -54,7 +54,8 @@ export interface ClientOptions {
   certPath?: string | null | undefined;
   /**
    * The file of the relying party's private key, in PEM, read with
-   * `certPath`. Without `certPath` it is ignored.
+   * `certPath`. Without `certPath` it is ignored, and a `certPath` given
+   * without it is refused.
    */
   keyPath?: string | null | undefined;
   /**
@@ -210,9 +211,17 @@ export function resolveConfig(given: ClientOptions | null | undefined, env: Envi
     identity = configured(() => parseIdentity(certPem, keyPem ?? ""));
   } else {
     const paths = certificatePaths(certPath, keyPath, env);
-    // The certificate file is read, then the key file; an empty key path is
-    // read as a file that does not exist.
-    identity = configured(() => parseIdentity(readFileText(paths.certPath), readFileText(paths.keyPath)));
+    // The certificate file is read, then the key file. A certificate path
+    // without a key path is refused once the certificate file is read.
+    identity = configured(() => {
+      const certText = readFileText(paths.certPath);
+      if (paths.keyPath === "") {
+        throw new ConfigurationError(
+          "certPath is given without keyPath; the two are given together, and YDFI_TLS_KEY_PATH is not read when certPath is given",
+        );
+      }
+      return parseIdentity(certText, readFileText(paths.keyPath));
+    });
     // Absolute paths name the same files after a change of working directory.
     files = { certPath: resolve(paths.certPath), keyPath: resolve(paths.keyPath) };
   }
@@ -273,7 +282,8 @@ export function resolveConfig(given: ClientOptions | null | undefined, env: Envi
  * The paths of the certificate given as files: the paths given when the
  * certificate path is given, with an empty key path when the key path is
  * not; otherwise `YDFI_TLS_CERT_PATH` and `YDFI_TLS_KEY_PATH`, used only
- * together.
+ * together. One variable set without the other is refused, and the error
+ * names the one that is missing.
  */
 function certificatePaths(
   certPath: string | undefined,
@@ -285,6 +295,16 @@ function certificatePaths(
   }
   const envCert = variable(env, "YDFI_TLS_CERT_PATH");
   const envKey = variable(env, "YDFI_TLS_KEY_PATH");
+  if (envCert !== undefined && envKey === undefined) {
+    throw new ConfigurationError(
+      "a certificate and key are required: YDFI_TLS_CERT_PATH is set without YDFI_TLS_KEY_PATH, and the two are used together",
+    );
+  }
+  if (envCert === undefined && envKey !== undefined) {
+    throw new ConfigurationError(
+      "a certificate and key are required: YDFI_TLS_KEY_PATH is set without YDFI_TLS_CERT_PATH, and the two are used together",
+    );
+  }
   if (envCert === undefined || envKey === undefined) {
     throw new ConfigurationError(
       "a certificate and key are required (YDFI_TLS_CERT_PATH and YDFI_TLS_KEY_PATH, certPath and keyPath, or certPem and keyPem)",

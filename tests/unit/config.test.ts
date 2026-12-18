@@ -300,16 +300,26 @@ describe("the options and the environment", () => {
     );
   });
 
-  test("SDK-006: half a pair is refused: a certificate without its key reads an absent key, and one certificate variable alone is unused", (t) => {
+  test("SDK-006: half a pair is refused: a certificate without its key names the missing key, and one certificate variable alone is unused", (t) => {
     const dir = tempDir(t);
     writeFileSync(join(dir, "rp.crt"), rp.cert);
+    writeFileSync(join(dir, "rp.key"), rp.key);
     for (const keyPath of [undefined, ""]) {
-      assert.equal(
-        refusal(() => resolveConfig(pemOptions({ certPem: undefined, keyPem: undefined, certPath: join(dir, "rp.crt"), keyPath }), {}))
-          .message,
-        "read .: no such file or directory",
-      );
+      for (const env of [{}, { YDFI_TLS_KEY_PATH: join(dir, "rp.key") }]) {
+        assert.equal(
+          refusal(() =>
+            resolveConfig(pemOptions({ certPem: undefined, keyPem: undefined, certPath: join(dir, "rp.crt"), keyPath }), env),
+          ).message,
+          "certPath is given without keyPath; the two are given together, and YDFI_TLS_KEY_PATH is not read when certPath is given",
+        );
+      }
     }
+    // The certificate file is read before the key path is looked at.
+    assert.equal(
+      refusal(() => resolveConfig(pemOptions({ certPem: undefined, keyPem: undefined, certPath: join(dir, "absent.crt") }), {}))
+        .message,
+      "read absent.crt: no such file or directory",
+    );
     assert.match(
       refusal(() => resolveConfig(pemOptions({ keyPem: undefined }), {})).message,
       /parse the key: the file holds no PEM private key/,
@@ -320,7 +330,16 @@ describe("the options and the environment", () => {
         { YDFI_TLS_CERT_PATH: "/nonexistent/tenant-a/rp.crt" },
       ),
     );
-    assert.match(err.message, /a certificate and key are required/);
+    assert.equal(
+      err.message,
+      "a certificate and key are required: YDFI_TLS_CERT_PATH is set without YDFI_TLS_KEY_PATH, and the two are used together",
+    );
+    assert.equal(
+      refusal(() =>
+        resolveConfig({ serverAddr: "auth.example.com", caPem: ca.cert }, { YDFI_TLS_KEY_PATH: "/nonexistent/tenant-a/rp.key" }),
+      ).message,
+      "a certificate and key are required: YDFI_TLS_KEY_PATH is set without YDFI_TLS_CERT_PATH, and the two are used together",
+    );
   });
 
   test("SDK-CFG-003: a key given without its certificate is ignored", (t) => {

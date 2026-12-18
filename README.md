@@ -6,8 +6,8 @@
 
 <p align="center">
   <a href="https://nodejs.org"><img src="https://img.shields.io/badge/node-24.5%2B-1BA1C0?style=flat-square" alt="Node.js Version"></a>
-  <a href="https://github.com/ydentifi/typescript/releases"><img src="https://img.shields.io/badge/release-v0.2.0-1BA1C0?style=flat-square" alt="Release"></a>
-  <a href="#security"><img src="https://img.shields.io/badge/security-scanned%2016%20Dec%202026-2EA043?style=flat-square" alt="Security: scanned 16 Dec 2026"></a>
+  <a href="https://github.com/ydentifi/typescript/releases"><img src="https://img.shields.io/badge/release-v0.2.1-1BA1C0?style=flat-square" alt="Release"></a>
+  <a href="#security"><img src="https://img.shields.io/badge/security-scanned%2017%20Dec%202026-2EA043?style=flat-square" alt="Security: scanned 17 Dec 2026"></a>
   <a href="https://ydentifi.io"><img src="https://img.shields.io/badge/ydentifi-identity%20server-1BA1C0?style=flat-square" alt="Ydentifi"></a>
 </p>
 
@@ -57,11 +57,12 @@ Node.js 24.5.0 or later is required, as described under [Requirements](#requirem
 
 ## Before the first call
 
-The client calls a deployment of the Ydentifi server, which is self-hosted. The deployment's operator provides three inputs:
+The client calls a deployment of the Ydentifi server, which is self-hosted. The deployment's operator provides three inputs, and a fourth where it applies:
 
 - **The server's address**: the host and port of its relying-party listener. The server listens on port 50051 unless its configuration sets another; a deployment behind a load balancer may publish another port, such as 443. An address without a port means port 443.
 - **The relying party's certificate and private key**, issued by the deployment's certificate authority.
 - **The deployment's CA bundle**, with which the client verifies the server.
+- **The server's name**, optional: the name the server's certificate is verified against, given with `serverName` or `YDFI_SERVER_NAME` when the certificate does not name the host of the address, as when the address is an IP address.
 
 A wrong CA bundle, server name or client certificate fails the TLS handshake, and the call is rejected with an `UnavailableError`. The error's message is the transport's description of the failure. When the address resolves to more than one IP address, that description can be the network fault of the last address tried, such as an IPv6 address the host cannot reach. The text of an `UnavailableError` that carries no reason, as `String(err)` gives it, therefore ends with a note that the TLS handshake may have failed, whatever the cause: a host name that does not resolve and a refused connection carry the same note. The message itself carries no note, as described under [The properties](#the-properties).
 
@@ -91,6 +92,8 @@ try {
 
 One `Client` is shared by every caller, and closed with `close` once the application has finished with it. The constructor does not connect; the first call does.
 
+When the server's certificate does not name the host of the address, as when the address is an IP address, the `serverName` option gives the name the certificate is verified against, as described under [The address](#the-address).
+
 ---
 
 ## Configuration
@@ -106,7 +109,7 @@ The constructor takes the options of a `ClientOptions` object, and reads the env
 | `YDFI_TLS_KEY_PATH` | `keyPath` or `keyPem` | Its private key (PEM) |
 | `YDFI_TLS_CA_PATH` | `caPath` or `caPem` | The deployment's CA bundle that verifies the server (PEM) |
 
-`keyPath` is read with `certPath`, and `keyPem` with `certPem`: a key given without its certificate is ignored, and a certificate given without its key is refused as a key that cannot be read or does not parse. The two certificate variables are used only together. `certPem`, `keyPem` and `caPem` take PEM as a string or as a `Uint8Array`, whose bytes are copied. An empty path, and an empty variable, are the same as none. A file the environment names is not read when the options give that material as PEM.
+`keyPath` is read with `certPath`, and `keyPem` with `certPem`: a key given without its certificate is ignored. A `certPath` given without `keyPath` is refused, once the certificate file is read, with an error that names `keyPath`, and `YDFI_TLS_KEY_PATH` is not read in its place; a `certPem` given without `keyPem` is refused as a key that does not parse. The two certificate variables are used only together: when the options give no certificate, one of them set alone is refused, with an error that names the other. `certPem`, `keyPem` and `caPem` take PEM as a string or as a `Uint8Array`, whose bytes are copied. An empty path, and an empty variable, are the same as none. A file the environment names is not read when the options give that material as PEM.
 
 **Optional**
 
@@ -318,7 +321,7 @@ The tables under each call list only that call's own errors. Any call can also b
 
 | Class | Reason | When |
 |---|---|---|
-| `UnavailableError` | — | The server cannot be reached, or the TLS handshake refused the certificate: a CA the deployment does not use issued it, or it has expired. The handshake fails before any gRPC status exists, so there is no reason |
+| `UnavailableError` | — | The server cannot be reached, as when the connection is refused or the name does not resolve, or the TLS handshake refused the certificate: a CA the deployment does not use issued it, or it has expired. The handshake fails before any gRPC status exists, so there is no reason |
 | `UnavailableError` | `LICENSE_USER_CAP_REACHED` | The deployment holds over 110% of its licensed seats. Every call is refused until its operator acts |
 | `UnavailableError` | `SERVER_UNAVAILABLE` | The server cannot read its own seat counts, so it refuses rather than guess |
 | `UnavailableError` | `SERVER_TIMEOUT` | The server's database did not answer in time, as when it is overloaded. The call may be repeated after a backoff |
@@ -326,10 +329,10 @@ The tables under each call list only that call's own errors. Any call can also b
 | `UnauthenticatedError` | `MTLS_CERT_EXPIRED` | The certificate expired after the connection opened, as described under [Renewing the certificate](#renewing-the-certificate) |
 | `PermissionDeniedError` | `PERMISSION_DENIED` | The deployment's operator has disabled the relying party |
 | `FailedPreconditionError` | `LICENSE_EXPIRED` | The deployment's license expired more than 30 days ago |
-| `FailedPreconditionError` | `LICENSE_VIOLATED` | The deployment's license has a policy version this server does not support. Every call is refused until its operator installs a license the server supports |
+| `FailedPreconditionError` | `LICENSE_VIOLATED` | The server has no license loaded, or refuses the deployment's license for a reason other than its expiry and its licensed seats, such as a policy version this server does not support. Every call is refused until its operator installs a license the server accepts |
 | `InvalidArgumentError` | `INVALID_ARGUMENT` | An ID is malformed: an opaque ID that is not 64 lowercase hexadecimal characters, a device ID that is not a UUID (an empty one included), a permanent ID that is over 256 bytes or not printable ASCII, or a challenge ID that is not a ULID. `field` names it. The device ID of `submitOfflineAnswer` is the exception: it is evaluated as part of the answer, as described there |
 | `AbortedError` | `SERVER_UNAVAILABLE` | A concurrent call on the same user, device or key held a lock for over 5 seconds. Nothing changed; the call may be repeated |
-| `DeadlineExceededError` | — | The call ran past its timeout or deadline, or its signal timed out. The client ended it, or the server reset it at its deadline before the client did, which the gRPC library reports as a cancellation and the client reads as the deadline |
+| `DeadlineExceededError` | — | The call ran past its timeout or deadline, or its signal timed out. The client ended it, or the server reset it at its deadline before the client did, which the gRPC library reports as a cancellation and the client reads as the deadline. A call to an address at which nothing answers ends with this error too, as described under [Deadlines and cancellation](#deadlines-and-cancellation) |
 | `DeadlineExceededError` | `SERVER_TIMEOUT` | The call ran past 30 seconds, the server's limit for a call that is not a stream |
 | `CancelledError` | — | The client was closed, or the call's signal cancelled it |
 | `InternalError` | `SERVER_INTERNAL` | The server failed. The message carries the trace ID: `YDFI_ERROR_SERVER_INTERNAL [<trace ID>]` |
@@ -429,6 +432,8 @@ async function outcome(client: Client, challengeId: string): Promise<ChallengeSt
 }
 ```
 
+The client sets no time limit of its own on opening a connection: a call waits for its connection within its own timeout or deadline. A refused connection, or a name that does not resolve, ends the call with an `UnavailableError` at once. An address at which nothing answers, as when a firewall drops the packets, holds the connection attempt open until the operating system abandons it, often after more than a minute, and a call whose timeout ends first, as the default of 30 seconds does, ends with a `DeadlineExceededError`.
+
 `close` ends every call in flight, as described under [close](#close).
 
 ---
@@ -493,18 +498,18 @@ An offline answer is not returned by the client, and is not redacted: it is writ
 
 ## Security
 
-Scanned on 16 December 2026, against the advisory databases of that day.
+Scanned on 17 December 2026, against the advisory databases of that day.
 
 | Scan | Tool | Result |
 |---|---|---|
 | Vulnerabilities in the dependencies | [OSV-Scanner](https://google.github.io/osv-scanner/) v2.6.0 · [OSV.dev](https://osv.dev) | 🟢 No issues found in 34 packages, at the versions the lockfile pins. A consumer's install resolves the newest versions within the package's ranges, which this scan does not cover |
-| Licences of the dependencies | [SBOM](https://github.com/ydentifi/typescript/blob/v0.2.0/security/sbom.cdx.json) | 🟢 34 packages: MIT (16), BSD-3-Clause (10), ISC (4), Apache-2.0 (3), (Apache-2.0 AND BSD-3-Clause) (1) |
+| Licences of the dependencies | [SBOM](https://github.com/ydentifi/typescript/blob/v0.2.1/security/sbom.cdx.json) | 🟢 34 packages: MIT (16), BSD-3-Clause (10), ISC (4), Apache-2.0 (3), (Apache-2.0 AND BSD-3-Clause) (1) |
 | Secrets in the published files | [betterleaks](https://github.com/betterleaks/betterleaks) v1.9.0 | 🟢 No leaks found |
 | Static analysis | [TypeScript](https://www.typescriptlang.org/) 7.0.2 | 🟢 No type errors |
 
-🟢 Nothing found · 🟡 Found, and does not affect this release: the [VEX](https://github.com/ydentifi/typescript/blob/v0.2.0/security/vex.openvex.json) states why · 🔴 Found, and affects this release
+🟢 Nothing found · 🟡 Found, and does not affect this release: the [VEX](https://github.com/ydentifi/typescript/blob/v0.2.1/security/vex.openvex.json) states why · 🔴 Found, and affects this release
 
-Vulnerabilities are to be reported to [security@ydentifi.io](mailto:security@ydentifi.io); for reference, see our [security policy](https://ydentifi.io/legal/security). [SECURITY.md](https://github.com/ydentifi/typescript/blob/v0.2.0/SECURITY.md) holds the SBOM, the VEX and how to verify this release.
+Vulnerabilities are to be reported to [security@ydentifi.io](mailto:security@ydentifi.io); for reference, see our [security policy](https://ydentifi.io/legal/security). [SECURITY.md](https://github.com/ydentifi/typescript/blob/v0.2.1/SECURITY.md) holds the SBOM, the VEX and how to verify this release.
 
 ---
 
@@ -1094,8 +1099,11 @@ async *awaitChallenge(challengeId: string, options?: CallOptions | null): AsyncG
 ```ts
 import { ChallengeStatus, isTerminal, type Client } from "@ydentifi/client";
 
-async function approved(client: Client, challengeId: string): Promise<boolean> {
-  for await (const frame of client.awaitChallenge(challengeId, { timeout: 70_000 })) {
+async function approved(client: Client, challengeId: string, expiresAt: Date): Promise<boolean> {
+  // The server ends an unanswered wait up to 5 seconds after the challenge's
+  // expiry, so the wait lasts until then, with a margin.
+  const deadline = new Date(expiresAt.getTime() + 10_000);
+  for await (const frame of client.awaitChallenge(challengeId, { deadline })) {
     if (isTerminal(frame.status)) {
       return frame.status === ChallengeStatus.APPROVED;
     }
@@ -1585,10 +1593,11 @@ function transfer(opaqueId: string): IssueAuthChallengeRequest {
       radiusMeters: 1_000,
       enforcement: LocationEnforcement.REQUIRED,
     },
-    challengeId: "01JD3Z8Y9W0V1T2S3R4Q5P6N7M",
   };
 }
 ```
+
+The example leaves out `challengeId`, and the server creates the ID. A relying party that repeats a request whose response was lost sets `challengeId` to a ULID of its own, new for each challenge and the same in each repetition of its request: an ID already sent with another request is refused with `INVALID_ARGUMENT`.
 
 `opaqueId` and `minStrength` are required. `context` (a string or a `Uint8Array`) is required by the server: left out, `undefined` or `null`, it is sent empty, and the server refuses it. `ttlSeconds`, `matchCode`, `locationConstraint`, `challengeId` and `answerMode` are optional, each left out, `undefined` or `null` unless set; `answerMode` is then `AnswerMode.UNSPECIFIED`.
 
@@ -1883,10 +1892,10 @@ The options are described under [Configuration](#configuration).
 ```ts
 import { VERSION } from "@ydentifi/client";
 
-console.log(VERSION); // "0.2.0"
+console.log(VERSION); // "0.2.1"
 ```
 
-The default user agent is `"ydentifi-typescript/0.2.0"`, which the gRPC library follows with its own name. Versions are 0.x: a minor version may change the API.
+The default user agent is `"ydentifi-typescript/0.2.1"`, which the gRPC library follows with its own name. Versions are 0.x: a minor version may change the API.
 
 ---
 
